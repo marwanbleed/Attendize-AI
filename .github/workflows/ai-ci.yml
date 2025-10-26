@@ -1,0 +1,49 @@
+name: ai-ci
+on:
+  pull_request:
+    branches: [ develop, main, master ]
+
+jobs:
+  ai-review:
+    runs-on: ubuntu-latest
+    permissions: { contents: write, pull-requests: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - run: npm ci
+      - name: AI PR review (Claude)
+        env:
+          CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
+          GITHUB_BASE_REF: ${{ github.base_ref }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: npm run ai:review
+      - name: Upload AI review artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-review
+          path: ai/PR_REVIEW.md
+
+  ai-testgen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - run: npm ci
+      - name: AI Test Generation (Claude)
+        env:
+          CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
+        run: npm run ai:testgen
+      - name: Upload generated tests
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-tests
+          path: |
+            tests/Feature/EventControllerTest.php
+            tests/Feature/EventTicketsControllerTest.php
+      - name: Secret scan (output)
+        run: |
+          if grep -RIEn "(api[_-]?key|secret|token|password)\s*=\s*['\"][A-Za-z0-9_\-\/=+]{12,}['\"]" tests ai | head -n1; then
+            echo "Potential secret found in AI outputs"; exit 1;
+          fi
